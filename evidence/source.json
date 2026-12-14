@@ -1,0 +1,200 @@
+{
+  "farm": {
+    "orders": [
+      [
+        "J41",
+        "seed tray",
+        "PETG",
+        "teal",
+        120,
+        2
+      ],
+      [
+        "J42",
+        "marker",
+        "PLA",
+        "white",
+        40,
+        3
+      ],
+      [
+        "J43",
+        "plant tag",
+        "PLA",
+        "white",
+        45,
+        4
+      ],
+      [
+        "J44",
+        "coaster",
+        "PETG",
+        "teal",
+        70,
+        2
+      ],
+      [
+        "J45",
+        "plant pot",
+        "PLA",
+        "black",
+        90,
+        1
+      ]
+    ],
+    "stock": [
+      [
+        "T1",
+        "PETG",
+        "teal",
+        400,
+        130,
+        "ready"
+      ],
+      [
+        "T2",
+        "PETG",
+        "teal",
+        410,
+        0,
+        "hold"
+      ],
+      [
+        "T3",
+        "PETG",
+        "teal",
+        180,
+        50,
+        "ready"
+      ],
+      [
+        "W1",
+        "PLA",
+        "white",
+        250,
+        80,
+        "ready"
+      ],
+      [
+        "W2",
+        "PLA",
+        "white",
+        230,
+        32,
+        "ready"
+      ],
+      [
+        "B1",
+        "PLA",
+        "black",
+        100,
+        0,
+        "ready"
+      ]
+    ],
+    "machines": [
+      [
+        "Aster",
+        [
+          "PLA",
+          "PETG"
+        ],
+        "M14",
+        "hold"
+      ],
+      [
+        "Birch",
+        [
+          "PLA"
+        ],
+        "M15",
+        "ready"
+      ],
+      [
+        "Cedar",
+        [
+          "PLA",
+          "PETG"
+        ],
+        "M16",
+        "ready"
+      ]
+    ]
+  },
+  "rows": [
+    {
+      "job": "J41",
+      "part": "seed tray",
+      "kind": "PETG",
+      "color": "teal",
+      "need": 264,
+      "before": "T3=130g, T1=270g",
+      "status": "READY",
+      "spool": "T1",
+      "after": 6,
+      "machine": "Cedar"
+    },
+    {
+      "job": "J42",
+      "part": "marker",
+      "kind": "PLA",
+      "color": "white",
+      "need": 132,
+      "before": "W1=170g, W2=198g",
+      "status": "READY",
+      "spool": "W1",
+      "after": 38,
+      "machine": "Birch"
+    },
+    {
+      "job": "J43",
+      "part": "plant tag",
+      "kind": "PLA",
+      "color": "white",
+      "need": 198,
+      "before": "W1=38g, W2=198g",
+      "status": "READY",
+      "spool": "W2",
+      "after": 0,
+      "machine": "Birch"
+    },
+    {
+      "job": "J44",
+      "part": "coaster",
+      "kind": "PETG",
+      "color": "teal",
+      "need": 154,
+      "before": "T1=6g, T3=130g",
+      "status": "SHORT"
+    },
+    {
+      "job": "J45",
+      "part": "plant pot",
+      "kind": "PLA",
+      "color": "black",
+      "need": 99,
+      "before": "B1=100g",
+      "status": "READY",
+      "spool": "B1",
+      "after": 1,
+      "machine": "Birch"
+    }
+  ],
+  "docs": {
+    "rules": "PrintFarm shift DELTA. Synthetic allocation policy. Process jobs in listed order. Reserve 110 percent of net grams times units, rounding up once per job. Subtract existing reservations. Never combine spools. Exclude holds. Choose smallest sufficient free spool of exact material and color, then lowest ID. First compatible ready machine wins. Machines can serve successive jobs. This is an allocation plan, not a runtime schedule.",
+    "spool-T1": "Inventory T1 at shift start: teal PETG, 400g remaining minus 130g reserved = 270g free. State ready. A hold excludes this spool regardless of free mass.",
+    "spool-T2": "Inventory T2 at shift start: teal PETG, 410g remaining minus 0g reserved = 410g free. State hold. A hold excludes this spool regardless of free mass.",
+    "spool-T3": "Inventory T3 at shift start: teal PETG, 180g remaining minus 50g reserved = 130g free. State ready. A hold excludes this spool regardless of free mass.",
+    "spool-W1": "Inventory W1 at shift start: white PLA, 250g remaining minus 80g reserved = 170g free. State ready. A hold excludes this spool regardless of free mass.",
+    "spool-W2": "Inventory W2 at shift start: white PLA, 230g remaining minus 32g reserved = 198g free. State ready. A hold excludes this spool regardless of free mass.",
+    "spool-B1": "Inventory B1 at shift start: black PLA, 100g remaining minus 0g reserved = 100g free. State ready. A hold excludes this spool regardless of free mass.",
+    "M14": "Maintenance M14 for Aster: hold. Demo material list: PLA, PETG. Exclude from allocations until released.",
+    "M15": "Maintenance M15 for Birch: ready. Demo material list: PLA. Available for sequential jobs.",
+    "M16": "Maintenance M16 for Cedar: ready. Demo material list: PLA, PETG. Available for sequential jobs.",
+    "job-J41": "SHIFTDELTAJ41 J41 seed tray PETG teal net 120g x 2 with allowance 264g. Before allocation: T3=130g, T1=270g. READY T1 leaves 6g on Cedar.",
+    "job-J42": "SHIFTDELTAJ42 J42 marker PLA white net 40g x 3 with allowance 132g. Before allocation: W1=170g, W2=198g. READY W1 leaves 38g on Birch.",
+    "job-J43": "SHIFTDELTAJ43 J43 plant tag PLA white net 45g x 4 with allowance 198g. Before allocation: W1=38g, W2=198g. READY W2 leaves 0g on Birch.",
+    "job-J44": "SHIFTDELTAJ44 J44 coaster PETG teal net 70g x 2 with allowance 154g. Before allocation: T1=6g, T3=130g. SHORT No single ready spool fits. T2 is on hold. J41 already reserved 264g of T1.",
+    "job-J45": "SHIFTDELTAJ45 J45 plant pot PLA black net 90g x 1 with allowance 99g. Before allocation: B1=100g. READY B1 leaves 1g on Birch."
+  }
+}
