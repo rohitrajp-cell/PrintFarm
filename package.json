@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "@knolo/box": "0.1.3",
+    "@knolo/cli": "6.2.12",
+    "@knolo/mcp": "0.2.5"
+  },
+  "name": "printfarm-knolo",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node printfarm.mjs --test",
+    "verify": "knolo receipt verify evidence/J44.receipt.json --pack evidence/skills.v5",
+    "cite": "knolo receipt cite evidence/J44.receipt.json --pack evidence/skills.v5",
+    "rebuild-pack": "node printfarm.mjs"
+  }
+}
