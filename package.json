@@ -12,6 +12,9 @@
     "test": "node printfarm.mjs --test",
     "verify": "knolo receipt verify evidence/J44.receipt.json --pack evidence/skills.v5",
     "cite": "knolo receipt cite evidence/J44.receipt.json --pack evidence/skills.v5",
-    "rebuild-pack": "node printfarm.mjs"
+    "rebuild-pack": "node printfarm.mjs",
+    "verify:released": "knolo receipt verify evidence/released/J44.receipt.json --pack evidence/released/skills.v5",
+    "cite:released": "knolo receipt cite evidence/released/J44.receipt.json --pack evidence/released/skills.v5",
+    "rebuild:released": "node printfarm.mjs --release-t2"
   }
 }

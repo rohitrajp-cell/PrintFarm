@@ -42,45 +42,39 @@ function plan(data) {
   })
 }
 function check(ok,msg){if(!ok) throw Error(msg)}
-const rows = plan(farm)
-function test(){
-  const expected = [
-    ['J41',264,'READY','T1',6,'Cedar'],
-    ['J42',132,'READY','W1',38,'Birch'],
-    ['J43',198,'READY','W2',0,'Birch'],
-    ['J44',154,'SHORT',null,null,null],
-    ['J45',99,'READY','B1',1,'Birch']
-  ]
-  const actual = rows.map(r=>[r.job,r.need,r.status,r.spool,r.after,r.machine])
-  check(JSON.stringify(actual)===JSON.stringify(expected),'plan mismatch')
-  check(rows[3].before==='T1=6g, T3=130g','prior allocation or hold ignored')
-  const held = {...farm,machines:farm.machines.slice(0,1)}
-  check(plan(held).every(r=>r.status==='NO_MACHINE'),'machine hold')
-  const trial = {...farm,orders:[['X','sample','PLA','white',1,1]],stock:[['A','PLA','white',1,0,'ready'],['B','PLA','white',1,0,'ready']]}
-  check(plan(trial)[0].need===2 && plan(trial)[0].status==='SHORT','round up and no pooling')
-  const reorder = {...farm,stock:[...farm.stock].reverse()}
-  check(JSON.stringify(plan(reorder))===JSON.stringify(rows),'stock order changed result')
-  let rejected=false
-  try{plan({...farm,stock:[['X','PLA','black',1,2,'ready']]})}catch(e){rejected=e.message==='Invalid free mass'}
-  check(rejected,'overbooked stock')
-  const released=plan({...farm,stock:farm.stock.map(s=>s[0]==='T2'?[...s.slice(0,5),'ready']:s)})
-  check(released[3].spool==='T2' && released[3].after===256,'release counterfactual')
-  const noEarlierOrder=plan({...farm,orders:farm.orders.slice(1)})
-  check(noEarlierOrder[2].spool==='T1' && noEarlierOrder[2].after===116,'cancellation counterfactual')
-  check(plan({...trial,stock:[['B','PLA','white',2,0,'ready'],['A','PLA','white',2,0,'ready']]})[0].spool==='A','tie break')
-  return '13 checks passed'
+function releaseT2(data) {
+  return {...data, stock: data.stock.map(spool =>
+    spool[0] === 'T2' ? [...spool.slice(0, 5), 'ready'] : spool)}
 }
-function documents(){
+
+function explain(row, data, earlier) {
+  if (row.status === 'READY') return row.spool+' leaves '+row.after+'g on '+row.machine+'.'
+  if (row.status === 'NO_MACHINE') return 'No ready printer supports '+row.kind+'.'
+  const matching = data.stock.filter(([, material, color]) => material === row.kind && color === row.color)
+  const reasons = ['No single ready spool fits.']
+  for (const [id,,,,,state] of matching) {
+    if (state === 'hold') reasons.push(id+' is on hold.')
+  }
+  for (const previous of earlier) {
+    if (previous.status === 'READY' && matching.some(([id]) => id === previous.spool)) {
+      reasons.push(previous.job+' already reserved '+previous.need+'g of '+previous.spool+'.')
+    }
+  }
+  return reasons.join(' ')
+}
+
+function documents(farm, rows) {
   const docs = {rules:'PrintFarm shift DELTA. Synthetic allocation policy. Process jobs in listed order. Reserve 110 percent of net grams times units, rounding up once per job. Subtract existing reservations. Never combine spools. Exclude holds. Choose smallest sufficient free spool of exact material and color, then lowest ID. First compatible ready machine wins. Machines can serve successive jobs. This is an allocation plan, not a runtime schedule.'}
   for(const [id,m,c,g,res,s] of farm.stock) docs['spool-'+id]='Inventory '+id+' at shift start: '+c+' '+m+', '+g+'g remaining minus '+res+'g reserved = '+(g-res)+'g free. State '+s+'. A hold excludes this spool regardless of free mass.'
   for(const [id,types,ticket,s] of farm.machines) docs[ticket]='Maintenance '+ticket+' for '+id+': '+s+'. Demo material list: '+types.join(', ')+'. '+(s==='hold'?'Exclude from allocations until released.':'Available for sequential jobs.')
   for(const [i,r] of rows.entries()){
     const [,part,,,g,n]=farm.orders[i]
-    docs['job-'+r.job]=['SHIFTDELTA'+r.job,r.job,part,r.kind,r.color,'net',g+'g x',n,'with allowance',r.need+'g.','Before allocation:',r.before+'.',r.status,r.spool?r.spool+' leaves '+r.after+'g on '+r.machine+'.':'No single ready spool fits. T2 is on hold. J41 already reserved 264g of T1.'].join(' ')
+    docs['job-'+r.job]=['SHIFTDELTA'+r.job,r.job,part,r.kind,r.color,'net',g+'g x',n,'with allowance',r.need+'g.','Before allocation:',r.before+'.',r.status,explain(r, farm, rows.slice(0, i))].join(' ')
   }
   return docs
 }
-async function build(){
+async function build(farm, released){
+  const rows = plan(farm)
   const {mkdirSync:mkdir,writeFileSync:write,readFileSync:read,copyFileSync:copy,mkdtempSync:temp} = await import('node:fs')
   const {join,resolve}=await import('node:path')
   const {tmpdir}=await import('node:os')
@@ -97,11 +91,20 @@ async function build(){
   mkdir(out)
   console.log('Output:',out)
   for(const p of [skills,managed,audit]) mkdir(p)
-  const docs=documents()
+  const docs=documents(farm, rows)
   for(const [key,words] of Object.entries(docs)){
     mkdir(join(skills,key));write(join(skills,key,'SKILL.md'),words+'\n')
   }
-  write(join(out,'README.md'),"# PrintFarm | The spool that looked free\n\nA synthetic shift with five print jobs, three machines and six spools. The question is whether J44 can run after earlier jobs have reserved stock. The shift is fictional. No hardware control, equipment guidance or real customer data.\n\n## Replay\n\nUse Node 22 from an empty directory with printfarm.mjs. Run node printfarm.mjs --test for the dependency-free checks. Run node printfarm.mjs --source-only to regenerate the text records without installing anything.\n\nFor a fresh image and receipts, run these commands in that directory.\n\n    npm install --ignore-scripts --no-audit --no-fund --save-exact @knolo/box@0.1.3 @knolo/mcp@0.2.5 @knolo/cli@6.2.12\n    node printfarm.mjs\n\nAfter installation, the workflow uses local files and stdio. The generator uses a new temporary home for Knolo. The output directory has a unique name on each run. Keep each image and receipt together. Compare pins within the same run because builds can include timestamps.\n\n## Decision to verify\n\nSearch SHIFTDELTAJ44. Two 70 g coasters require 154 g including the 10% allowance. T1 started with 270 g free, then J41 reserved 264 g. T3 has 130 g. T2 has 410 g but remains on hold. J44 therefore waits. Releasing T2 would leave 256 g after the job. Cancelling J41 instead would leave 116 g on T1. These are independent alternatives.\n\nControl query SHIFTDELTAJ43 shows that equality counts. Exactly 198 g is available on W2 and the job fits with zero left.\n\n## Review the evidence\n\nFrom inside a completed output directory, with the parent dependencies installed, run\n\n    node ../node_modules/@knolo/cli/bin/knolo.mjs receipt verify J44.receipt.json --pack skills.v5\n    node ../node_modules/@knolo/cli/bin/knolo.mjs receipt cite J44.receipt.json --pack skills.v5\n\nCompare cite.json and pin.json. The receipt establishes retrieval integrity. The allocation tests separately check the decision. The negative control changes one byte in a temporary copy and expects verification to fail.\n\n## Licensing\n\nOriginal synthetic data and code released under Apache-2.0. https://www.apache.org/licenses/LICENSE-2.0\nAI-assisted example for HiveForensics-AI/knolo-core issue 294, Lane 3.")
+  const summary = docs['job-J44']
+  write(join(out,'README.md'), [
+    '# PrintFarm shift replay', '', summary, '',
+    'Use Node.js 22 or later. Run node printfarm.mjs --test for the planner tests.',
+    'Install the dependencies listed in package.json before rebuilding this pack.',
+    'Rebuild this edition with node printfarm.mjs'+(released ? ' --release-t2' : '')+'.',
+    'Source data and code are synthetic and AI-assisted. License: Apache-2.0.'
+  ].join('\n'))
+  copy(resolve('package.json'),join(out,'package.json'))
+  copy(resolve('package-lock.json'),join(out,'package-lock.json'))
   save(join(out,'source.json'),{farm,rows,docs})
   copy(process.argv[1],join(out,'printfarm.mjs'))
   if(process.argv.includes('--source-only')) return
@@ -146,7 +149,7 @@ async function build(){
       const result=await call(i+2,'tools/call',{name:'knolo_search',arguments:{query,imageIds:['skills']}})
       const {hits,receipts}=result.structuredContent
       const hit=hits[0]
-      check(hit?.imageId==='skills' && hit.excerpt.includes(query) && hit.excerpt.includes(i?'SHORT':'READY'),'wrong top result '+job)
+      check(hit?.imageId==='skills' && hit.excerpt.includes(query) && hit.excerpt.includes(docs['job-'+job]),'wrong top result '+job)
       check(hit.stateRoot===pin.stateRoot,'wrong mounted state')
       receipt=receipts[0].receiptId
       check(/^qr_[a-zA-Z0-9_-]+$/.test(receipt),'invalid receipt')
@@ -170,6 +173,68 @@ async function build(){
   check(refused,'changed image was accepted')
   console.log('MCP entries, receipt, citation and negative control passed.',JSON.stringify(cite))
 }
-console.log(test())
-if(!process.argv.includes('--test')) await build()
-
+if (process.argv.includes('--test')) {
+  const {test} = await import('node:test')
+  const {default: assert} = await import('node:assert/strict')
+  const rows = plan(farm)
+  const expected = [
+    ['J41',264,'READY','T1',6,'Cedar'],
+    ['J42',132,'READY','W1',38,'Birch'],
+    ['J43',198,'READY','W2',0,'Birch'],
+    ['J44',154,'SHORT',undefined,undefined,undefined],
+    ['J45',99,'READY','B1',1,'Birch']
+  ]
+  for (const entry of expected) {
+    test(entry[0]+' allocation: '+entry[2], () => {
+      const r = rows.find(row => row.job === entry[0])
+      assert.deepEqual([r.job,r.need,r.status,r.spool,r.after,r.machine],entry)
+    })
+  }
+  test('shortage cites the matching held spool and earlier reservation', () => {
+    assert.equal(rows[3].before,'T1=6g, T3=130g')
+    assert.match(documents(farm,rows)['job-J44'],/T2 is on hold. J41 already reserved 264g of T1/)
+  })
+  test('available filament with all compatible printers held explains the machine block', () => {
+    const data = {...farm, machines: farm.machines.slice(0,1)}
+    const result = plan(data)
+    assert.ok(result.every(row => row.status === 'NO_MACHINE'))
+    const doc = documents(data,result)['job-J41']
+    assert.match(doc,/No ready printer supports PETG/)
+    assert.doesNotMatch(doc,/No single ready spool fits|T2 is on hold/)
+  })
+  const trial = {...farm, orders:[['X','sample','PLA','white',1,1]],
+    stock:[['A','PLA','white',1,0,'ready'],['B','PLA','white',1,0,'ready']]}
+  test('rounds once and never pools two undersized spools', () => {
+    const [row] = plan(trial)
+    assert.equal(row.need,2)
+    assert.equal(row.status,'SHORT')
+    assert.doesNotMatch(documents(trial,[row])['job-X'],/T2|J41/)
+  })
+  test('stock order does not affect allocations', () => {
+    assert.deepEqual(plan({...farm,stock:[...farm.stock].reverse()}),rows)
+  })
+  test('rejects overbooked stock', () => {
+    assert.throws(() => plan({...farm,stock:[['X','PLA','black',1,2,'ready']]}),/Invalid free mass/)
+  })
+  test('releasing T2 leaves 256 g after J44', () => {
+    const released = plan(releaseT2(farm))[3]
+    assert.deepEqual([released.status,released.spool,released.after],['READY','T2',256])
+  })
+  test('canceling J41 leaves 116 g on T1 after J44', () => {
+    const row = plan({...farm,orders:farm.orders.slice(1)})[2]
+    assert.deepEqual([row.spool,row.after],['T1',116])
+  })
+  test('equal free mass breaks ties by spool ID', () => {
+    const stock = [['B','PLA','white',2,0,'ready'],['A','PLA','white',2,0,'ready']]
+    assert.equal(plan({...trial,stock})[0].spool,'A')
+  })
+  test('a blocked job leaves the same material for the next order', () => {
+    const data = {...trial, stock:[['A','PLA','white',11,0,'ready']],
+      orders:[['X','large','PLA','white',20,1],['Y','small','PLA','white',10,1]]}
+    const [blocked,next] = plan(data)
+    assert.deepEqual([blocked.status,next.status,next.after],['SHORT','READY',0])
+  })
+} else {
+  const released = process.argv.includes('--release-t2')
+  await build(released ? releaseT2(farm) : farm, released)
+}
