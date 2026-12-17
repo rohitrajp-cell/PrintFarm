@@ -1,78 +1,75 @@
 # PrintFarm
 
-A [Knolo](https://github.com/HiveForensics-AI/knolo-core) knowledge pack for a fictional 3D printing shift.
+**Can a print shop accept a 154 g order when it has 410 g of matching filament?**
 
-**Can we print two teal coasters with the stock we have?** The inventory lists a spool with 410 g of teal PETG. The order needs just 154 g. It looks easy to say yes until you read the hold record and check what the earlier jobs reserved.
+It depends on a single field in the inventory. PrintFarm is a [Knolo](https://github.com/HiveForensics-AI/knolo-core) knowledge pack that lets you ask the same question against two versions of a 3D printing shift. The order, printer availability and earlier reservations stay fixed. Only spool T2 changes from `hold` to `ready`.
 
-PrintFarm lets you follow that decision from the [original ledger](evidence/source.json) to the [search result](evidence/J44.hit.json) and [portable receipt](evidence/J44.receipt.json). All 15 records are synthetic. You can run the example without a printer, an API key or a model.
+| Search for `SHIFTDELTAJ44` | T2 on hold | T2 released |
+| --- | --- | --- |
+| Can we print both coasters? | **SHORT** | **READY** |
+| Largest usable teal PETG spool | T3 with 130 g | T2 with 410 g |
+| Allocation | No material reserved | Cedar uses 154 g from T2, leaving 256 g |
+| Inspect the decision | [Ledger](evidence/source.json) · [Search result](evidence/J44.hit.json) · [Receipt](evidence/J44.receipt.json) | [Ledger](evidence/released/source.json) · [Search result](evidence/released/J44.hit.json) · [Receipt](evidence/released/J44.receipt.json) |
 
-## Try it in a minute
+Both receipts verify. An agent answering the shop's question needs to know **which inventory snapshot applies**. A receipt establishes which record Knolo returned from a particular image. The [planner and tests](printfarm.mjs) check the allocation itself.
 
-Use Node.js 22 and npm. From the repository root, run
+## Verify the two saved answers
+
+Use Node.js 22 or 24 and npm. Run these commands from the repository root. Only the install needs network access.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm test
 npm run verify
+npm run verify:released
 npm run cite
+npm run cite:released
 ```
 
-Only the install needs network access. The tests check the allocation rules. The other commands use the image and receipt already in [`evidence/`](evidence/), so you can verify the submitted result without rebuilding anything.
+The test runner reports 14 named tests. Both verification commands should return `ok: true` and `integrity: record-and-replay`. The `allow` value describes permission to retrieve the record. Read the J44 search result above for the print decision.
 
-| Command | What to look for |
-| --- | --- |
-| `npm test` | `14 named tests pass` |
-| `npm run verify` | `ok: true`, `integrity: record-and-replay`, `decision: allow` |
-| `npm run cite` | The bundle digest and image pin match [cite.json](evidence/cite.json) |
+| Edition | Image identity | Expected CLI output |
+| --- | --- | --- |
+| On hold | [Pin](evidence/pin.json) | [Verify](evidence/verify.txt) · [Cite](evidence/cite.json) |
+| Released | [Pin](evidence/released/pin.json) | [Verify](evidence/released/verify.txt) · [Cite](evidence/released/cite.json) |
 
-The receipt verifies which record Knolo returned from the pinned image. The arithmetic is a separate question. You can check it below or rerun the [planner and tests](printfarm.mjs).
+Compare each citation's `byteSha256` and `stateRoot` with the corresponding pin's `sha256` and `stateRoot`. Each receipt belongs with its own image.
 
-## Why J44 waits
+## Check the arithmetic
 
-Two coasters at 70 g each, plus a 10% allowance, need **154 g**. Each job must fit on one ready spool of the right material and color.
+Two 70 g coasters need 140 g plus a 10% allowance, or **154 g**. One ready spool must cover the entire order.
 
-| Teal PETG spool | What happened | Available to J44 |
+| Teal PETG | Calculation at J44 | Available on the original shift |
 | --- | --- | ---: |
-| T1 | Of 400 g, 130 g was already reserved. The seed trays in J41 took another 264 g. | 6 g |
-| T2 | The entire 410 g spool is on hold. | 0 g |
-| T3 | Of 180 g, 50 g was already reserved. | 130 g |
+| T1 | 400 g less 130 g reserved before the shift and 264 g for the seed trays in J41 | 6 g |
+| T2 | A hold excludes all 410 g | 0 g |
+| T3 | 180 g less 50 g reserved before the shift | 130 g |
 
-There are two independent ways to change the outcome. Release T2 and the coasters leave 256 g on it. Cancel J41 instead and T1 can take the order with 116 g left. The tests cover both alternatives.
+With T2 on hold, the largest eligible spool falls **24 g short**. Releasing T2 leaves 410 − 154 = **256 g** after printing. A separate test cancels J41 while keeping T2 on hold. In that case, T1 supplies the order and has 116 g left.
 
-For a useful comparison, [J43](evidence/J43.hit.json) needs exactly 198 g of white PLA. W2 has 198 g free. That order goes ahead with nothing left over.
+For an exact fit, look at [J43](evidence/J43.hit.json). Four plant tags require 198 g including the allowance. W2 supplies exactly 198 g in both editions.
 
-## Replay the same order before and after releasing T2
-
-The two saved editions differ in one input: spool T2 moves from hold to ready. Both searches use `SHIFTDELTAJ44`. The earlier seed-tray reservation still applies in both.
-
-| Shift ledger | J44 result | Retrieved record | Portable receipt |
-| --- | --- | --- | --- |
-| Original hold | SHORT; T1 has 6 g and T3 has 130 g | [Baseline hit](evidence/J44.hit.json) | [Baseline receipt](evidence/J44.receipt.json) |
-| T2 released | READY on Cedar; T2 supplies 154 g and has 256 g left | [Released hit](evidence/released/J44.hit.json) | [Released receipt](evidence/released/J44.receipt.json) |
-
-Run `npm run verify` and `npm run verify:released` to check each saved receipt against its own image. Use `npm run cite` and `npm run cite:released` for the corresponding pins. The [released ledger](evidence/released/source.json) includes the inputs and resulting allocations. To rebuild that edition and run both MCP searches from scratch, use `npm run rebuild:released`.
-
-## Rebuild and search the pack
+## Rebuild and search locally
 
 ```sh
 npm run rebuild-pack
+npm run rebuild:released
 ```
 
-The script writes to a new `printfarm-*` directory and leaves the checked-in evidence untouched. It builds a V5 image, mounts it through a local MCP server and runs two searches.
+Each command creates a fresh `printfarm-*` directory, builds a V5 image and mounts it through a local Model Context Protocol (MCP) server. It searches for `SHIFTDELTAJ43` and `SHIFTDELTAJ44`, exports the J44 receipt, verifies it and checks the citation. Fresh runs can produce different receipt IDs.
 
-| Query | Expected first result |
-| --- | --- |
-| `SHIFTDELTAJ43` | `READY` · W2 supplies the plant tags |
-| `SHIFTDELTAJ44` | `SHORT` · the coasters wait |
+The last check flips one byte in a temporary image copy. Expect a digest mismatch followed by a message confirming that the negative control passed.
 
-The script exports the J44 receipt, verifies it, and checks its citation against the image and bundle digests. Finally, it flips one byte in a **temporary copy** of the image. A digest mismatch at that step is expected. Look for the final message confirming that the negative control passed.
+To inspect just the generated records, run `node printfarm.mjs --source-only` or add `--release-t2` for the second edition. The planner tests also run without installing dependencies via `node printfarm.mjs --test`.
 
-Keep the image and receipt from each run together. A new run can have a different receipt ID. To inspect just the generated records, run `node printfarm.mjs --source-only`.
+## Allocation rules and scope
 
-## How the planner chooses
+The planner processes jobs in ledger order and rounds up once per order after adding the allowance. It selects the smallest sufficient free spool of the requested material and color, breaking ties by spool ID. The first ready printer that supports the material gets the job.
 
-Jobs run in ledger order. The planner rounds the total including the allowance up to a whole gram once per order, then picks the smallest eligible spool that fits, breaking ties by spool ID. It selects the first compatible machine off hold. A job that cannot run reserves nothing. Machines can serve successive jobs, so the example answers material availability and machine eligibility. It does not estimate print time.
+A job with no compatible ready printer returns `NO_MACHINE`. If a printer is available but no single eligible spool fits, the result is `SHORT`. Both outcomes leave stock available for later jobs. Printers can serve successive jobs. The model covers material allocation and machine eligibility only.
+
+Each edition contains 15 synthetic records covering five jobs, six spools, three printers and one allocation policy. The demo runs locally without hardware, an API key or a language model.
 
 ## License and provenance
 
-[Apache 2.0](LICENSE). The code, documentation and fictional data were prepared with AI assistance for [Knolo’s open-source challenge, Lane 3](https://github.com/HiveForensics-AI/knolo-core/issues/294).
+[Apache 2.0](LICENSE). The code, documentation and synthetic records were prepared with AI assistance for [Lane 3 of the Knolo Open-Source Challenge](https://github.com/HiveForensics-AI/knolo-core/issues/294#issuecomment-7714837585).
